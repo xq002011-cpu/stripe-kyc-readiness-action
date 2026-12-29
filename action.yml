@@ -1,0 +1,48 @@
+name: "Stripe, Bank KYC & AI-Agent GEO Readiness Audit"
+author: "One Person Company (Rooster Rooster LLC)"
+description: "12-point live HTTP audit preventing Stripe 25% rolling reserves, Mercury/Airwallex KYC rejections, and missing /llms.txt."
+branding:
+  icon: "shield"
+  color: "orange"
+inputs:
+  domain:
+    description: "Public production domain to audit (e.g. acmesaas.io)"
+    required: true
+  strict:
+    description: "Fail the CI step if readiness score is below 80/100 (true or false)"
+    required: false
+    default: "true"
+runs:
+  using: "composite"
+  steps:
+    - name: Run 12-Point Live Stripe, Bank KYC & AI-Agent GEO Readiness Check
+      shell: bash
+      env:
+        TARGET_DOMAIN: ${{ inputs.domain }}
+        STRICT_MODE: ${{ inputs.strict }}
+      run: |
+        python3 - <<'PY'
+        import json, os, sys, urllib.parse, urllib.request
+        domain = os.environ.get("TARGET_DOMAIN", "").strip()
+        strict = os.environ.get("STRICT_MODE", "true").lower() == "true"
+        q = urllib.parse.quote(domain)
+        req = urllib.request.Request(
+            f"https://onepersoncompany.com/api/v1/scan-domain?domain={q}",
+            headers={"User-Agent": "OPC-GitHubAction-KYC-Gate/1.0"}
+        )
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode())
+        if not data.get("ok"):
+            print(f"::error::{data.get('message') or data.get('error')}")
+            sys.exit(2)
+        score = int(data.get("overall_readiness_score", 0))
+        band = data.get("risk_band", "UNKNOWN")
+        print(f"One Person Company Readiness Score for {domain}: {score}/100 ({band})")
+        for f in data.get("failed_checks", []):
+            print(f"::warning title={f.get('code')}::{f.get('issue')} (Auto-fix: {f.get('auto_generated_fix_file')})")
+        print(f"Visual report & custom Next.js/HTML fix preview: https://onepersoncompany.com/stripe-kyc-website-scanner?domain={q}")
+        print(f"Instant 15-file custom legal/KYC unlock ($79): https://buy.stripe.com/14AcN7gJXeO9avpbUPgrS06?client_reference_id={q}")
+        if strict and score < 80:
+            print(f"::error::Readiness score {score}/100 is below strict threshold (80/100).")
+            sys.exit(1)
+        PY
